@@ -42,6 +42,7 @@ jobs:
           test "$(docker compose exec -T desktop id -u)" != 0
           docker compose exec -T desktop python -c 'import socket; s=socket.create_connection(("127.0.0.1",5901),5); assert s.recv(12).startswith(b"RFB "); s.close()'
           docker compose exec -T desktop python -c 'import pyautogui; image=pyautogui.screenshot(); assert image.size==(1024,768), image.size; print("Live display screenshot:",image.size)'
+          docker compose exec -T -w /opt/ifart desktop python -c 'from agent import desktop_capture; image=desktop_capture(); assert image.size==(1024,768), image.size; print("Agent screenshot from read-only working directory:",image.size)'
           docker compose exec -T desktop python /opt/ifart/agent.py --help
           set +e
           result="$(docker compose exec -T desktop python /opt/ifart/agent.py --objective 'Open file manager' --max-steps 1 2>&1)"
@@ -55,7 +56,7 @@ jobs:
         run: |
           docker compose exec -T desktop mkdir -p /tmp/ifart-tests
           docker compose cp tests/. desktop:/tmp/ifart-tests/
-          docker compose exec -T desktop python -m unittest discover -s /tmp/ifart-tests -v
+          docker compose exec -T -w /opt/ifart desktop python -m unittest discover -s /tmp/ifart-tests -v
       - name: Shut down
         if: always()
         run: |

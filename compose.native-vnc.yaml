@@ -1,0 +1,8 @@
+# Optional: native VNC proxy, still bound only to host loopback.
+services:
+  desktop:
+    environment:
+      VNC_NATIVE: "1"
+    ports:
+      - "127.0.0.1:5901:5902"
+

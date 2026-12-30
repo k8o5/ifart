@@ -1,86 +1,36 @@
-# Basis-Image Debian 11 (Bullseye) - restored to original base for compatibility
-FROM debian:11-slim
+FROM debian:13-slim
 
-# Metadaten für das Image
-LABEL maintainer="Docker GUI"
-LABEL version="2.1"
-LABEL description="Debian mit XFCE, VNC-Server und Google Gemini 2.5 Flash Agent (Autostart, Optimized for Speed and Precision)"
+LABEL org.opencontainers.image.title="iFart / Sparky"
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    DISPLAY=:1 XDG_SESSION_TYPE=x11 \
+    XDG_RUNTIME_DIR=/tmp/ifart-runtime XAUTHORITY=/tmp/ifart-runtime/Xauthority \
+    HOME=/home/ifart USER=ifart \
+    VIRTUAL_ENV=/opt/ifart/venv
+ENV PATH="/opt/ifart/venv/bin:$PATH"
 
-# Umgebungsvariablen für die VNC-Einrichtung und Agent
-ENV DISPLAY=:1 \
-    VNC_PORT=5901 \
-    NO_VNC_PORT=6901 \
-    VNC_RESOLUTION=1280x720 \
-    VNC_PASSWORD=password \
-    AGENT_OBJECTIVE="Open the file manager and create a new folder named 'Gemini-2.5-Test'." \
-    GOOGLE_API_KEY=""
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates dbus-x11 firefox-esr fonts-dejavu-core socat \
+    novnc websockify tigervnc-standalone-server tigervnc-tools \
+    xfce4 xfce4-terminal thunar xauth x11-utils xclip scrot \
+    python3 python3-venv python3-tk curl util-linux tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --shell /bin/bash ifart \
+    && mkdir -p /opt/ifart \
+    && python3 -m venv /opt/ifart/venv
 
-# Installation der notwendigen Pakete (restored ALL original packages for full compatibility)
-# Includes net-tools, procps, wget, and essentials for pyautogui (X11, screenshot tools) and XFCE/VNC
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    dbus-x11 \
-    net-tools \
-    novnc \
-    procps \
-    tigervnc-standalone-server \
-    wget \
-    xfce4 \
-    xfce4-goodies \
-    python3 \
-    python3-pip \
-    scrot \
-    python3-tk \
-    python3-dev \
-    gnome-screenshot \
-    xfce4-terminal \
-    firefox-esr \
-    && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/ifart
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY agent.py sparky.py startup.sh ./
+COPY web/ ./web/
+RUN chmod 755 /opt/ifart/startup.sh \
+    && mkdir -p /home/ifart/.local/state/ifart /home/ifart/.config/xfce4 \
+    && chown -R ifart:ifart /home/ifart
 
-# Install Python libraries for the agent (no-cache for smaller image)
-RUN pip3 install --no-cache-dir \
-    pyautogui \
-    google-generativeai \
-    Pillow
+USER ifart
+EXPOSE 6901 6902
+HEALTHCHECK --interval=10s --timeout=3s --start-period=45s \
+    CMD curl -fsS http://127.0.0.1:6901/vnc.html >/dev/null && curl -fsS http://127.0.0.1:6902/ >/dev/null || exit 1
+ENTRYPOINT ["/usr/bin/tini","--","/opt/ifart/startup.sh"]
 
-# Copy the agent script into the image
-COPY agent.py /agent.py
-
-# --- AUTOSTART CONFIGURATION ---
-# Create the autostart directory and the .desktop file to run the agent on startup with optional objective
-RUN mkdir -p /root/.config/autostart
-COPY <<EOF /root/.config/autostart/agent.desktop
-[Desktop Entry]
-Type=Application
-Name=AI Agent (Gemini 2.5 Flash)
-Exec=xfce4-terminal -e "python3 /agent.py --objective '$AGENT_OBJECTIVE'"
-StartupNotify=false
-Terminal=false
-EOF
-
-# Erstellen des VNC-Startskripts (restored to original with enhancements for robust startup)
-RUN mkdir -p /opt/startup/
-COPY <<EOF /opt/startup/vnc_startup.sh
-#!/bin/bash
-export USER=root
-mkdir -p /root/.vnc
-echo "$VNC_PASSWORD" | vncpasswd -f > /root/.vnc/passwd
-chmod 600 /root/.vnc/passwd
-# Start XFCE session to ensure autostart works (added for reliability)
-startxfce4 &
-# Wait briefly for desktop to initialize
-sleep 2
-# Start VNC server (as in original)
-vncserver "$DISPLAY" -depth 24 -geometry "$VNC_RESOLUTION" -localhost no
-# Start noVNC (as in original)
-/usr/share/novnc/utils/launch.sh --vnc localhost:"$VNC_PORT" --listen "$NO_VNC_PORT"
-EOF
-RUN chmod +x /opt/startup/vnc_startup.sh
-
-# Ports freigeben
-EXPOSE 5901 6901
-
-# Startbefehl
-CMD ["/opt/startup/vnc_startup.sh"]

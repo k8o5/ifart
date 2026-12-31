@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import os
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -171,7 +172,10 @@ def same_for_approval(before, after, action):
 
 def desktop_capture():
     import pyautogui
-    image = pyautogui.screenshot()
+    # PyScreeze/scrot may save a temporary PNG; do not rely on the current directory.
+    with tempfile.TemporaryDirectory(prefix="ifart-shot-") as temp:
+        image = pyautogui.screenshot(os.path.join(temp, "capture.png"))
+        image.load()
     # Local X11 active-window check catches focus change between approval and action.
     try:
         result = subprocess.run(["xprop", "-root", "_NET_ACTIVE_WINDOW"], capture_output=True,

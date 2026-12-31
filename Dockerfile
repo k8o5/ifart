@@ -28,6 +28,8 @@ RUN chmod 755 /opt/ifart/startup.sh \
     && mkdir -p /home/ifart/.local/state/ifart /home/ifart/.config/xfce4 \
     && chown -R ifart:ifart /home/ifart
 
+# Keep installed code root-owned but run desktop tools in a writable home.
+WORKDIR /home/ifart
 USER ifart
 EXPOSE 6901 6902
 HEALTHCHECK --interval=10s --timeout=3s --start-period=45s \

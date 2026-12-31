@@ -1,0 +1,64 @@
+name: iFart smoke tests
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Generate dummy local-only credentials
+        shell: bash
+        run: |
+          {
+            echo "VNC_PASSWORD=$(openssl rand -hex 4)"
+            echo "SPARKY_TOKEN=$(openssl rand -hex 24)"
+            echo "VNC_RESOLUTION=1024x768"
+            echo "GOOGLE_API_KEY="
+            echo "GEMINI_API_KEY="
+            echo "AGENT_OBJECTIVE="
+          } >> "$GITHUB_ENV"
+      - name: Build and start actual desktop
+        run: |
+          docker compose config --quiet
+          bash -n startup.sh
+          docker compose up --build -d --wait --wait-timeout 120
+          docker compose ps
+      - name: Verify live endpoints and desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:6901/vnc.html >/dev/null
+          curl -fsS http://127.0.0.1:6902/ >/dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6902/api/state)" = 401
+          curl -fsS -H "Authorization: Bearer $SPARKY_TOKEN" http://127.0.0.1:6902/api/state >/dev/null
+          test "$(docker compose exec -T desktop id -u)" != 0
+          docker compose exec -T desktop python -c 'import socket; s=socket.create_connection(("127.0.0.1",5901),5); assert s.recv(12).startswith(b"RFB "); s.close()'
+          docker compose exec -T desktop python -c 'import pyautogui; image=pyautogui.screenshot(); assert image.size==(1024,768), image.size; print("Live display screenshot:",image.size)'
+          docker compose exec -T -w /opt/ifart desktop python -c 'from agent import desktop_capture; image=desktop_capture(); assert image.size==(1024,768), image.size; print("Agent screenshot from read-only working directory:",image.size)'
+          docker compose exec -T desktop python /opt/ifart/agent.py --help
+          set +e
+          result="$(docker compose exec -T desktop python /opt/ifart/agent.py --objective 'Open file manager' --max-steps 1 2>&1)"
+          code=$?
+          set -e
+          test "$code" = 1
+          grep -q "No API key" <<< "$result"
+          echo "Desktop, VNC socket, HTTP UI, screenshot and CLI startup checks passed."
+      - name: Run unit and HTTP fixture tests inside built image
+        shell: bash
+        run: |
+          docker compose exec -T desktop mkdir -p /tmp/ifart-tests
+          docker compose cp tests/. desktop:/tmp/ifart-tests/
+          docker compose exec -T -w /opt/ifart desktop python -m unittest discover -s /tmp/ifart-tests -v
+      - name: Shut down
+        if: always()
+        run: |
+          docker compose ps || true
+          docker compose down -v || true
